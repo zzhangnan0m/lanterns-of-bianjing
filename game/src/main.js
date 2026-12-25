@@ -1,7 +1,7 @@
-// Lanterns of Bianjing 汴京灯火
-// An original open-world game: cross a Song-dynasty river capital at dusk on foot, on
-// horseback and by boat. Light the festival lanterns, run errands between landmarks,
-// follow the dotted route and the minimap. Canvas 2D, WebAudio synth, no assets, no network.
+// Lanterns of Bianjing 汴京灯火 — light 6 great lanterns across a Song-dynasty river
+// capital: 6 quests, 60 coins, 70 townsfolk, on foot / horseback / by boat, ending in
+// fireworks over Rainbow Bridge. Each lit lantern pushes the dark back over its district
+// and makes hidden coins glint. Canvas 2D, WebAudio synth, no assets, no network.
 
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
@@ -134,6 +134,9 @@ let timeOfDay = 0.32;          // 0 dusk -> 1 deep night, advances slowly
 let elapsed = 0, started = false, muted = false;
 let score = 0, coinCount = 0, banner = '', bannerT = 0, toast = '', toastT = 0;
 let clickTarget = null, fireworks = [], finale = false;
+const LIT_RADIUS = 560;   // a lit great lantern brightens its whole district
+const litCount = () => festival.filter(f => f.lit).length;
+const inLitDistrict = (x, y) => festival.some(f => f.lit && Math.hypot(x - f.x, y - f.y) < LIT_RADIUS);
 
 const keeper = { x: 1840, y: 1690, name: 'Lantern Keeper', cn: '掌灯人' };
 const monk = { x: 2880, y: 640, name: 'Pagoda Monk', cn: '守塔僧' };
@@ -219,7 +222,7 @@ function nearestInteract() {
   const cands = [];
   if (questIdx === 0 && dist(player, keeper) < 95) cands.push({ label: 'E — Speak with the Lantern Keeper 掌灯人', fn: () => advanceQuest('“Light the six great lanterns before full dark, friend.”') });
   if (questIdx === 1) for (const f of festival) if (!f.lit && dist(player, f) < 85)
-    cands.push({ label: `E — Light the ${f.name} 点灯`, fn: () => { f.lit = true; score += 60; chime(1046); toast = `${f.name} lit (${festival.filter(q => q.lit).length}/6)`; toastT = 3; if (festival.every(q => q.lit)) advanceQuest('All six lanterns burn. The tavern host is asking for you.'); } });
+    cands.push({ label: `E — Light the ${f.name} 点灯`, fn: () => { f.lit = true; score += 60; chime(1046); toast = `${f.name} lit (${litCount()}/6) — the district brightens, hidden coins glint`; toastT = 3.6; if (festival.every(q => q.lit)) advanceQuest('All six lanterns burn. The tavern host is asking for you.'); } });
   if (questIdx === 2 && dist(player, host) < 95) cands.push({ label: 'E — Take the parcel 取包裹', fn: () => advanceQuest('A lacquered box of festival cakes, for the pagoda monk.') });
   if (questIdx === 3 && dist(player, monk) < 95) cands.push({ label: 'E — Deliver the parcel 送达', fn: () => advanceQuest('“Blessings on you. Now set the river lanterns drifting.”') });
   if (player.mode === 'foot' && dist(player, horse) < 90) cands.push({ label: 'E / F — Mount the horse 上马', fn: () => { player.mode = 'horse'; toast = 'Riding — twice as fast. F to dismount.'; toastT = 3; } });
@@ -238,7 +241,7 @@ function toggleMount() {
 // ---------- update ----------
 function update(dt) {
   elapsed += dt;
-  timeOfDay = clamp(timeOfDay + dt / 420, 0, 1);
+  if (!shotMode) timeOfDay = clamp(timeOfDay + dt / 420, 0, 1);
   if (bannerT > 0) bannerT -= dt;
   if (toastT > 0) toastT -= dt;
   ambientMusic();
@@ -292,8 +295,10 @@ function update(dt) {
   }
   for (const b of boatsAmbient) { b.x += b.sp * dt; if (b.x < 160) b.sp = Math.abs(b.sp); if (b.x > W - 160) b.sp = -Math.abs(b.sp); }
 
-  cam.x = lerp(cam.x, player.x, 1 - Math.pow(0.0015, dt));
-  cam.y = lerp(cam.y, player.y, 1 - Math.pow(0.0015, dt));
+  if (!shotMode) {
+    cam.x = lerp(cam.x, player.x, 1 - Math.pow(0.0015, dt));
+    cam.y = lerp(cam.y, player.y, 1 - Math.pow(0.0015, dt));
+  }
   const vw = VW / cam.zoom, vh = VH / cam.zoom;
   cam.x = vw >= W ? W / 2 : clamp(cam.x, vw / 2 - 120, W - vw / 2 + 120);
   cam.y = vh >= H ? H / 2 : clamp(cam.y, vh / 2 - 120, H - vh / 2 + 120);
@@ -316,7 +321,7 @@ function roundRect(x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 function lantern(x, y, s, color, lit = true) {
-  if (lit) glow(x, y, 46 * s * nightness() + 12, 'rgba(255,176,84,A)', 0.34 * nightness());
+  if (lit) { glow(x, y, 74 * s * nightness() + 16, 'rgba(255,176,84,A)', 0.42 * nightness()); glow(x, y, 30 * s, 'rgba(255,214,140,A)', 0.5 * nightness()); }
   ctx.strokeStyle = 'rgba(40,26,18,0.85)'; ctx.lineWidth = 1.6 * s;
   ctx.beginPath(); ctx.moveTo(x, y - 15 * s); ctx.lineTo(x, y - 8 * s); ctx.stroke();
   const g = ctx.createRadialGradient(x - 3 * s, y - 3 * s, 1, x, y, 13 * s);
@@ -616,15 +621,15 @@ function drawHorseShape(x, y, dir, ph) {
 
 function drawGround(vx0, vy0, vx1, vy1) {
   const g = ctx.createLinearGradient(0, vy0, 0, vy1);
-  g.addColorStop(0, '#46503e'); g.addColorStop(0.5, '#4d5540'); g.addColorStop(1, '#424c3a');
+  g.addColorStop(0, '#2c3348'); g.addColorStop(0.5, '#323a4e'); g.addColorStop(1, '#293044');
   ctx.fillStyle = g; ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
   // city floor tint inside walls
-  ctx.fillStyle = '#5b5a48'; ctx.fillRect(WALL, WALL, W - WALL * 2, H - WALL * 2);
+  ctx.fillStyle = '#3d4054'; ctx.fillRect(WALL, WALL, W - WALL * 2, H - WALL * 2);
   // streets
-  ctx.fillStyle = '#8d8271';
+  ctx.fillStyle = '#5d5a66';
   for (const rx of ROADS_X) ctx.fillRect(rx - 52, WALL, 104, H - WALL * 2);
   for (const ry of ROADS_Y) ctx.fillRect(WALL, ry - 46, W - WALL * 2, 92);
-  ctx.fillStyle = '#9a8d78';
+  ctx.fillStyle = '#6b6774';
   for (const rx of ROADS_X) ctx.fillRect(rx - 40, WALL, 80, H - WALL * 2);
   for (const ry of ROADS_Y) ctx.fillRect(WALL, ry - 34, W - WALL * 2, 68);
   // paving joints
@@ -632,13 +637,13 @@ function drawGround(vx0, vy0, vx1, vy1) {
   for (const rx of ROADS_X) for (let y = Math.floor(vy0 / 64) * 64; y < vy1; y += 64) { ctx.beginPath(); ctx.moveTo(rx - 40, y); ctx.lineTo(rx + 40, y); ctx.stroke(); }
   for (const ry of ROADS_Y) for (let x = Math.floor(vx0 / 64) * 64; x < vx1; x += 64) { ctx.beginPath(); ctx.moveTo(x, ry - 34); ctx.lineTo(x, ry + 34); ctx.stroke(); }
   // market plaza
-  ctx.fillStyle = '#a08e72';
+  ctx.fillStyle = '#716a72';
   ctx.beginPath(); ctx.ellipse(1840, 1780, 560, 300, 0, 0, 6.29); ctx.fill();
   ctx.strokeStyle = 'rgba(120,90,55,0.5)'; ctx.lineWidth = 4;
   for (const r of [170, 320, 470]) { ctx.beginPath(); ctx.ellipse(1840, 1780, r * 1.18, r * 0.63, 0, 0, 6.29); ctx.stroke(); }
   // river
   const rg = ctx.createLinearGradient(0, RIVER.y0, 0, RIVER.y1);
-  rg.addColorStop(0, '#2d5a74'); rg.addColorStop(0.5, '#35708c'); rg.addColorStop(1, '#2a546e');
+  rg.addColorStop(0, '#1d3a56'); rg.addColorStop(0.5, '#26506e'); rg.addColorStop(1, '#1a3550');
   ctx.fillStyle = rg; ctx.fillRect(0, RIVER.y0, W, RIVER.y1 - RIVER.y0);
   ctx.fillStyle = '#7d7264'; ctx.fillRect(0, RIVER.y0 - 26, W, 26); ctx.fillRect(0, RIVER.y1, W, 26);
   ctx.fillStyle = '#8d8172'; ctx.fillRect(0, RIVER.y0 - 26, W, 7); ctx.fillRect(0, RIVER.y1 + 19, W, 7);
@@ -652,8 +657,18 @@ function drawGround(vx0, vy0, vx1, vy1) {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26 + (i % 4) * 9, y); ctx.stroke();
   }
   for (let x = 260; x < W - 160; x += 190) {
-    glow(x, RIVER.y0 + 60, 74, 'rgba(255,176,84,A)', 0.10 * nightness());
-    glow(x + 90, RIVER.y1 - 60, 74, 'rgba(255,176,84,A)', 0.10 * nightness());
+    glow(x, RIVER.y0 + 60, 96, 'rgba(255,176,84,A)', 0.16 * nightness());
+    glow(x + 90, RIVER.y1 - 60, 96, 'rgba(255,176,84,A)', 0.16 * nightness());
+    // lantern reflections shimmering on the water
+    ctx.lineCap = 'round';
+    for (const [lx, ly, dirn] of [[x, RIVER.y0 + 18, 1], [x + 90, RIVER.y1 - 18, -1]]) {
+      for (let i = 0; i < 7; i++) {
+        const wob = Math.sin(elapsed * 2.2 + lx * 0.05 + i * 1.7) * (4 + i * 2.2);
+        ctx.strokeStyle = `rgba(255,${176 - i * 9},84,${(0.5 - i * 0.06) * nightness()})`;
+        ctx.lineWidth = 5 - i * 0.5;
+        ctx.beginPath(); ctx.moveTo(lx - 15 + i * 2 + wob, ly + dirn * i * 21); ctx.lineTo(lx + 15 - i * 2 + wob, ly + dirn * i * 21); ctx.stroke();
+      }
+    }
   }
   // city wall
   ctx.strokeStyle = '#6d6255'; ctx.lineWidth = 34;
@@ -674,7 +689,7 @@ function drawGround(vx0, vy0, vx1, vy1) {
 function drawWorld() {
   const vx0 = cam.x - VW / 2 / cam.zoom - 160, vy0 = cam.y - VH / 2 / cam.zoom - 220;
   const vx1 = cam.x + VW / 2 / cam.zoom + 160, vy1 = cam.y + VH / 2 / cam.zoom + 220;
-  const inView = (x, y, m = 320) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
+  const inView = (x, y, m = 190) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
 
   drawGround(vx0, vy0, vx1, vy1);
   drawBridge();
@@ -726,15 +741,26 @@ function drawWorld() {
       lantern(f.x, f.y - 66, 1.9, '#e0543e', f.lit);
       ctx.fillStyle = f.lit ? '#ffe9b0' : 'rgba(240,230,210,0.75)';
       ctx.font = 'bold 17px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(f.lit ? '✦ lit' : f.name, f.x, f.y + 52);
+      ctx.fillText(f.lit ? '★ lit' : f.name, f.x, f.y + 52);
     }
   });
   for (const c of coins) if (!c.got && inView(c.x, c.y, 80)) ents.push({
     y: c.y, fn: () => {
       const bob = Math.sin(elapsed * 3 + c.ph) * 4;
-      glow(c.x, c.y - 14 + bob, 30, 'rgba(255,209,102,A)', 0.35);
+      const revealed = inLitDistrict(c.x, c.y) || dist(player, c) < 300;
+      if (revealed) {
+        glow(c.x, c.y - 14 + bob, 46, 'rgba(255,209,102,A)', 0.5);
+        const tw = 0.6 + Math.abs(Math.sin(elapsed * 3.4 + c.ph)) * 0.9;   // glint sparkle
+        ctx.strokeStyle = 'rgba(255,240,190,0.95)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(c.x - 15 * tw, c.y - 14 + bob); ctx.lineTo(c.x + 15 * tw, c.y - 14 + bob);
+        ctx.moveTo(c.x, c.y - 29 * tw + bob); ctx.lineTo(c.x, c.y + 1 + bob);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = revealed ? 1 : 0.38;
       ctx.fillStyle = '#e8c87a'; ctx.beginPath(); ctx.arc(c.x, c.y - 14 + bob, 10, 0, 6.29); ctx.fill();
       ctx.fillStyle = '#8a6a2a'; ctx.fillRect(c.x - 3.4, c.y - 17.4 + bob, 6.8, 6.8);
+      ctx.globalAlpha = 1;
     }
   });
   for (const f of riverLanterns) if (!f.got) ents.push({
@@ -794,8 +820,8 @@ function drawWorld() {
   if (player.mode !== 'boat') ents.push({ y: boat.y, fn: () => drawBoatShape(boat.x, boat.y, boat.dir) });
   ents.push({
     y: player.y + 2, fn: () => {
-      if (player.mode === 'boat') { drawBoatShape(player.x, player.y, player.dir); person(player.x, player.y - 6, '#2e6e6a', player.dir, player.ph, 1.05); }
-      else if (player.mode === 'horse') { drawHorseShape(player.x, player.y, player.dir, player.ph); person(player.x, player.y - 38, '#2e6e6a', player.dir, player.ph, 1.05); }
+      if (player.mode === 'boat') { ctx.save(); ctx.translate(player.x, player.y); ctx.scale(1.3, 1.3); ctx.translate(-player.x, -player.y); drawBoatShape(player.x, player.y, player.dir); ctx.restore(); person(player.x, player.y - 8, '#2e6e6a', player.dir, player.ph, 1.18); }
+      else if (player.mode === 'horse') { ctx.save(); ctx.translate(player.x, player.y); ctx.scale(1.5, 1.5); ctx.translate(-player.x, -player.y); drawHorseShape(player.x, player.y, player.dir, player.ph); ctx.restore(); person(player.x, player.y - 50, '#2e6e6a', player.dir, player.ph, 1.18); }
       else person(player.x, player.y, '#2e6e6a', player.dir, player.moving ? player.ph : 0, 1.12);
       lantern(player.x + 30, player.y - 52, 0.8, '#e8933e');
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -804,12 +830,36 @@ function drawWorld() {
   });
   ents.sort((a, b) => a.y - b.y).forEach(e => e.fn());
 
+  // ---- night darkness, pushed back district by district ----
+  // Unlit quarters sink into blue-violet dark; every lit great lantern holds a wide
+  // warm pool of light over its district, so the city visibly brightens as you play.
+  const darkA = 0.16 + nightness() * 0.34 - litCount() * 0.012;
+  ctx.fillStyle = `rgba(13,16,44,${darkA})`;
+  ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const f of festival) {
+    if (!f.lit || !inView(f.x, f.y, LIT_RADIUS)) continue;
+    const flick = 1 + Math.sin(elapsed * 2.6 + f.x * 0.01) * 0.03;
+    glow(f.x, f.y - 60, LIT_RADIUS * flick, 'rgba(255,166,66,A)', 0.15 * nightness());
+    glow(f.x, f.y - 60, LIT_RADIUS * 0.45, 'rgba(255,196,96,A)', 0.16 * nightness());
+    glow(f.x, f.y - 66, 130, 'rgba(255,220,150,A)', 0.28 * nightness());
+  }
+  for (const p of poles) if (inView(p.x, p.y, 160)) glow(p.x + 22, p.y - 58, 120, 'rgba(255,176,84,A)', 0.06 * nightness());
+  for (const s of stalls) if (inView(s.x, s.y, 200)) glow(s.x, s.y - 30, 170, 'rgba(255,176,84,A)', 0.07 * nightness());
+  glow(player.x + 30, player.y - 52, 210, 'rgba(255,196,96,A)', 0.16 * nightness());
+  if (finale) glow(1840, 1300, 900, 'rgba(255,190,100,A)', 0.07);
+  ctx.restore();
+
   // landmark name plates
   ctx.textAlign = 'center';
   for (const l of LANDMARKS) {
     if (!inView(l.x, l.y, 60)) continue;
     ctx.font = 'bold 19px system-ui, sans-serif';
     const label = `${l.name} ${l.cn}`, wdt = ctx.measureText(label).width + 26;
+    const viewL = cam.x - VW / 2 / cam.zoom, viewR = cam.x + VW / 2 / cam.zoom;
+    const viewT = cam.y - VH / 2 / cam.zoom;
+    if (l.x - wdt / 2 < viewL + 8 || l.x + wdt / 2 > viewR - 8 || l.y - 196 < viewT + 8) continue;
     ctx.fillStyle = 'rgba(18,20,38,0.62)'; roundRect(l.x - wdt / 2, l.y - 196, wdt, 32, 16); ctx.fill();
     ctx.strokeStyle = 'rgba(232,200,122,0.75)'; ctx.lineWidth = 1.6; roundRect(l.x - wdt / 2, l.y - 196, wdt, 32, 16); ctx.stroke();
     ctx.fillStyle = '#ffe9b0'; ctx.fillText(label, l.x, l.y - 174);
@@ -846,7 +896,7 @@ function drawMinimap() {
   const mw = 252, mh = 182, x = VW - mw - 18, y = 18;
   panel(x - 8, y - 8, mw + 16, mh + 40);
   ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('MAP · 汴京全图', x, y + 14);
+  ctx.fillText(`MAP · 汴京全图 · lit ${litCount()}/6`, x, y + 14);
   const mx = x, my = y + 24, sx = mw / W, sy = mh / H;
   ctx.fillStyle = '#3c4636'; ctx.fillRect(mx, my, mw, mh);
   ctx.fillStyle = '#35708c'; ctx.fillRect(mx, my + RIVER.y0 * sy, mw, (RIVER.y1 - RIVER.y0) * sy);
@@ -861,6 +911,10 @@ function drawMinimap() {
     ctx.beginPath(); ctx.arc(mx + l.x * sx, my + l.y * sy, 3.4, 0, 6.29); ctx.fill();
   }
   for (const f of festival) {
+    if (f.lit) {   // brightened district on the minimap
+      ctx.fillStyle = 'rgba(255,176,84,0.34)';
+      ctx.beginPath(); ctx.arc(mx + f.x * sx, my + f.y * sy, LIT_RADIUS * sx, 0, 6.29); ctx.fill();
+    }
     ctx.fillStyle = f.lit ? '#ffb054' : '#7a7264';
     ctx.beginPath(); ctx.arc(mx + f.x * sx, my + f.y * sy, 4.4, 0, 6.29); ctx.fill();
   }
@@ -893,7 +947,7 @@ function drawHUD() {
   ctx.fillStyle = '#fff3d6'; ctx.font = 'bold 19px system-ui, sans-serif';
   ctx.fillText('Lanterns of Bianjing', 152, 54);
   ctx.fillStyle = '#c9d4ea'; ctx.font = '13.5px system-ui, sans-serif';
-  ctx.fillText('An open-world Song-dynasty river city at dusk', 38, 78);
+  ctx.fillText('6 quests · 60 coins · 70 townsfolk · foot / horse / boat', 38, 78);
   ctx.strokeStyle = 'rgba(232,200,122,0.5)'; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(38, 92); ctx.lineTo(390, 92); ctx.stroke();
   ctx.fillStyle = '#ffb054'; ctx.font = 'bold 16px system-ui, sans-serif';
@@ -901,7 +955,7 @@ function drawHUD() {
   ctx.fillStyle = '#eef2fb'; ctx.font = '15px system-ui, sans-serif';
   wrapText(typeof quest().text === 'function' ? quest().text() : quest().text, 38, 140, 356, 20);
   // stats chips
-  const chips = [`✦ Lanterns ${festival.filter(f => f.lit).length}/6`, `● Coins ${coinCount}`, `★ Score ${score}`, player.mode === 'horse' ? '♞ Riding' : player.mode === 'boat' ? '⛵ Rowing' : 'On foot', timeOfDay < 0.45 ? '☀ Dusk' : '☾ Night'];
+  const chips = [`★ Lanterns ${litCount()}/6`, `☀ Districts lit ${litCount()}/6`, `● Coins ${coinCount}`, `★ Score ${score}`, player.mode === 'horse' ? 'Riding' : player.mode === 'boat' ? 'Rowing' : 'On foot', timeOfDay < 0.45 ? '☀ Dusk' : 'Night'];
   ctx.font = 'bold 14.5px system-ui, sans-serif';
   let cx = 18;
   for (const c of chips) {
@@ -918,7 +972,7 @@ function drawHUD() {
   panel(VW / 2 - hw / 2, VH - 52, hw, 36);
   ctx.fillStyle = '#d8e2f2'; ctx.textAlign = 'center'; ctx.fillText(help, VW / 2, VH - 29);
   // interact prompt
-  const act = nearestInteract();
+  const act = shotMode ? null : nearestInteract();
   if (act) {
     ctx.font = 'bold 17px system-ui, sans-serif';
     const w = ctx.measureText(act.label).width + 44;
@@ -953,38 +1007,52 @@ function drawHUD() {
   }
 }
 
-// ---------- screenshot presets (?shot=1..4): real game states for the dossier ----------
+// ---------- screenshot presets (?shot=1..4): coherent real game states ----------
+// Score/coins/progress match actual play: quest advance +100, great lantern +60,
+// river lantern +60, coin +10. Order: river cover, night market, horse, fireworks.
+let shotMode = false;
+function shotState({ quest: q, lit = [], river = 0, coinN = 0, score: sc, tod }) {
+  started = true; shotMode = true; timeOfDay = tod; questIdx = q;
+  festival.forEach((f, i) => f.lit = lit.includes(i));
+  riverLanterns.forEach((f, i) => f.got = i < river);
+  coins.forEach((c, i) => c.got = i < coinN);
+  coinCount = coinN; score = sc;
+}
 const SHOTS = {
-  1: () => { // cover: night market, keeper quest, route + minimap
-    started = true; timeOfDay = 0.55; questIdx = 0;
-    player.x = 1840; player.y = 1930; player.dir = -Math.PI / 2; cam.zoom = 0.94;
+  1: () => { // COVER: rowing the lantern river, all 6 districts lit, bridge + market behind
+    // play history: 4 quest advances (400) + 6 lanterns (360) + 2 river lanterns (120) + 14 coins (140)
+    shotState({ quest: 4, lit: [0, 1, 2, 3, 4, 5], river: 2, coinN: 14, score: 1020, tod: 0.95 });
+    player.mode = 'boat'; player.x = 2130; player.y = 1355; player.dir = 0.12;
+    boat.x = player.x; boat.y = player.y; cam.zoom = 0.74;
+    cam.x = 1980; cam.y = 1420;
   },
-  2: () => { // rainbow bridge over the river, lanterns half lit
-    started = true; timeOfDay = 0.72; questIdx = 1;
-    festival[0].lit = festival[1].lit = festival[3].lit = true;
-    player.x = 1840; player.y = 1380; player.dir = -Math.PI / 2; cam.zoom = 0.8;
+  2: () => { // night market: 2 districts lit, dark quarters beyond the light pool
+    // play history: 1 quest advance (100) + 2 lanterns (120) + 8 coins (80)
+    shotState({ quest: 1, lit: [0, 2], coinN: 8, score: 300, tod: 0.8 });
+    player.mode = 'foot'; player.x = 1790; player.y = 1930; player.dir = -Math.PI / 2;
+    cam.zoom = 0.84; cam.x = 1800; cam.y = 1840;
   },
-  3: () => { // riding to the pagoda with the parcel
-    started = true; timeOfDay = 0.85; questIdx = 3;
-    festival.forEach(f => f.lit = true);
-    player.mode = 'horse'; player.x = 2500; player.y = 762; player.dir = -0.55;
-    horse.x = player.x; horse.y = player.y; cam.zoom = 0.76;
+  3: () => { // riding to the Iron Pagoda with the parcel, whole pagoda in frame
+    // play history: 3 quest advances (300) + 6 lanterns (360) + 18 coins (180)
+    shotState({ quest: 3, lit: [0, 1, 2, 3, 4, 5], coinN: 18, score: 840, tod: 0.9 });
+    player.mode = 'horse'; player.x = 2520; player.y = 810; player.dir = -0.72;
+    horse.x = player.x; horse.y = player.y; cam.zoom = 0.54;
+    cam.x = 2640; cam.y = 520;
   },
-  4: () => { // rowing the river, gathering floating lanterns, fireworks finale mood
-    started = true; timeOfDay = 1; questIdx = 4;
-    festival.forEach(f => f.lit = true);
-    riverLanterns[0].got = riverLanterns[1].got = true;
-    player.mode = 'boat'; player.x = 1980; player.y = 1300; player.dir = 0;
-    boat.x = player.x; boat.y = player.y; cam.zoom = 0.82;
-    for (let i = 0; i < 5; i++) launchFirework();
-    fireworks.forEach((f, i) => { f.t = -2.6 + i * 0.45; f.x = 1420 + i * 300; f.y = 1010 + (i % 2) * 90; });
+  4: () => { // Quest 6 fireworks finale over Rainbow Bridge, whole city lit
+    // play history: 6 quest advances (600) + 6 lanterns (360) + 5 river lanterns (300) + 24 coins (240)
+    shotState({ quest: 6, lit: [0, 1, 2, 3, 4, 5], river: 5, coinN: 24, score: 1500, tod: 1 });
+    finale = true;
+    player.mode = 'foot'; player.x = 1840; player.y = 1360; player.dir = -Math.PI / 2;
+    cam.zoom = 0.8; cam.x = 1840; cam.y = 1290;
+    for (let i = 0; i < 8; i++) launchFirework();
+    fireworks.forEach((f, i) => { f.t = 0.12 + (i % 4) * 0.22; f.x = 1240 + i * 165; f.y = 900 + (i % 3) * 95; });
   },
 };
 const shotParam = new URLSearchParams(location.search).get('shot');
 if (shotParam && SHOTS[shotParam]) {
   SHOTS[shotParam]();
-  cam.x = player.x; cam.y = player.y;
-  banner = `${quest().title} · ${quest().cn}`; bannerT = 0; // keep cover clean
+  banner = ''; bannerT = 0; toastT = 0; // keep covers clean
 }
 statusEl.textContent = 'Lanterns of Bianjing. Speak with the Lantern Keeper at the Night Market.';
 
